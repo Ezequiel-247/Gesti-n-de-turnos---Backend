@@ -1,94 +1,148 @@
-# Sistema de Gestión de Reservas
+# Gestión de turnos — Backend
 
-Backend inicial en Django para el sistema descrito en
-[`sistema_de_gesti_n_de_reservas.md`](../sistema_de_gesti_n_de_reservas.md).
+API JSON en Django para que peluquerías y locales pequeños reciban reservas
+online, cobren señas y administren su agenda desde un panel. El frontend
+(React + TypeScript) vive en otro repositorio y consume esta API.
 
-## Preparación local
+## Funcionalidades
 
-El entorno virtual se guarda en la raíz del proyecto. Desde allí, preparalo y
-activálo; después entrá a la carpeta del backend:
+- **Reserva pública** sin cuenta: el cliente elige servicio, profesional, día y
+  horario, y recibe un correo con un archivo `.ics`, un enlace de WhatsApp y un
+  código para cancelar.
+- **Señas:** cada servicio puede no tener seña, tenerla opcional u
+  obligatoria. El monto configurado es un mínimo: el cliente puede señar más,
+  hasta el precio total. Adjunta el comprobante y el negocio lo valida o lo
+  rechaza. Los turnos sin comprobante se liberan a las 24 horas.
+- **Varios profesionales,** cada uno con sus servicios, franjas, descansos,
+  francos y vacaciones. Dos profesionales pueden atender a la misma hora; el
+  negocio puede cerrar un día para todos. Con un solo profesional activo, el
+  cliente no necesita elegirlo.
+- **Una persona, un turno a la vez:** la misma persona no puede ocupar dos
+  turnos superpuestos, pero se puede reservar para otra persona (un hijo, la
+  pareja) indicando quién reserva.
+- **Panel del negocio:** agenda diaria filtrable por profesional, reservas
+  manuales, reprogramación (también a otro profesional), cancelaciones,
+  validación de comprobantes, reporte del día y exportación a Excel.
+- **Seguridad:** sesión y CSRF en el panel, aislamiento entre negocios,
+  comprobantes fuera de rutas públicas, límites de frecuencia con
+  identificadores guardados como HMAC, Excel protegido contra inyección de
+  fórmulas y logs sin datos personales.
+
+## Stack
+
+Python 3.12 o superior · Django 6.1 · PostgreSQL en producción (SQLite en
+desarrollo) · `icalendar` · `openpyxl` · `ruff`.
+
+## Arquitectura
+
+```text
+config/                  settings de desarrollo y producción
+reservas/
+├── routes/              vistas HTTP: publico/ y panel/
+├── schemas/             validación de entrada y serialización JSON
+├── services/            casos de uso que escriben (transacciones y bloqueos)
+├── selectors/           consultas de solo lectura
+├── core/                lógica pura sin base de datos: disponibilidad,
+│                        intervalos, personas, reloj, errores de dominio
+├── models/              modelos y restricciones de la base
+├── management/commands/ demo, vencimientos y limpieza de contadores
+└── tests/               pruebas automatizadas
+docs/                    especificación, ADR, contrato de la API y plan de pruebas
+```
+
+Las dependencias van en un solo sentido: `routes` → `schemas`, `services` y
+`selectors` → `core`. Los `selectors` no usan `services`. Las reservas y los
+cambios de agenda se serializan con un bloqueo de fila sobre el negocio, para
+que dos solicitudes simultáneas no tomen el mismo horario.
+
+El código sigue reglas de estilo explícitas: condiciones compuestas con nombre
+propio, sin anidamiento, un solo `return` por función, funciones de hasta 30
+líneas y contratos (propósito, precondiciones, argumentos, retorno y errores)
+en las funciones públicas.
+
+## Instalación local
+
+Desde la raíz del repositorio, con Python 3.12 o superior:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-Set-Location backend
-```
-
-Si ya estás en `backend/`, activá el entorno con:
-
-```powershell
-..\.venv\Scripts\Activate.ps1
-```
-
-Con el directorio actual en `backend/` y el entorno activo, ejecutá:
-
-```powershell
+.\.venv\Scripts\Activate.ps1          # en Linux o macOS: source .venv/bin/activate
 python -m pip install -r requirements.txt
 python manage.py migrate
-python manage.py shell -c "from reservas.models import Negocio; Negocio.objects.create(nombre='Mi negocio')"
+```
+
+Para empezar rápido, cargá la demo (siguiente sección). Para crear un negocio
+propio desde cero, creá el negocio y al menos un profesional; sin un
+profesional no se pueden cargar franjas ni recibir reservas:
+
+```powershell
+python manage.py shell -c "from reservas.models import Negocio, Profesional; n = Negocio.objects.create(nombre='Mi negocio'); Profesional.objects.create(negocio=n, nombre='Profesional principal'); print(n.pk)"
 python manage.py createsuperuser
 python manage.py runserver
 ```
 
-El servidor local confía para CSRF en los orígenes de Vite
-`http://localhost:5173` y `http://127.0.0.1:5173`. Si usás otro host o puerto,
-configurá `DJANGO_CSRF_TRUSTED_ORIGINS` como una lista separada por comas.
+Al crear el superusuario, ingresá el ID del negocio que imprimió el primer
+comando. El usuario inicia sesión con su email. Mientras haya un solo
+profesional activo, atiende todos los servicios; con más, asignale servicios a
+cada uno desde el panel.
 
-Sin `DATABASE_URL`, el proyecto usa SQLite para desarrollo local. Para PostgreSQL,
-definí `DATABASE_URL` con el formato
-`postgresql://usuario:clave@localhost:5432/reservas`. Los parámetros de la URL se
-conservan; por ejemplo, agregá `?sslmode=require` si lo exige el proveedor.
+Sin `DATABASE_URL` se usa SQLite. Para PostgreSQL, definí `DATABASE_URL` con el
+formato `postgresql://usuario:clave@localhost:5432/reservas` (los parámetros de
+la URL se conservan; por ejemplo, `?sslmode=require`).
 
-Al crear el superusuario, ingresá el ID del negocio creado cuando se solicite ese
-campo. El usuario administrador inicia sesión con email. Los comprobantes se
-guardan bajo `backend/var/private-media`, fuera de una ruta pública. En los
-comandos de configuración ejecutados desde `backend/`, `$PWD\var\private-media`
-resuelve a esa ubicación.
+El servidor local acepta CSRF desde los orígenes de Vite
+`http://localhost:5173` y `http://127.0.0.1:5173`. Para otro host o puerto,
+configurá `DJANGO_CSRF_TRUSTED_ORIGINS` como lista separada por comas. Los
+comprobantes se guardan en `var/private-media/`, fuera de cualquier ruta
+pública y fuera de git.
 
-## Datos de demostración para el frontend
+## Datos de demostración
 
-En una base local vacía, después de las migraciones, cargá el escenario de
-peluquería con:
+En una base vacía, después de migrar:
 
 ```powershell
-python manage.py migrate
 python manage.py cargar_demo_peluqueria
 python manage.py runserver
 ```
 
-El comando es idempotente y crea servicios sin seña, con seña opcional y con
-seña obligatoria, horarios de martes a sábado, turnos de ejemplo y un día
-bloqueado. Usa únicamente nombres y contactos ficticios `.example.test`; por
-defecto no crea usuarios ni credenciales. La creación opcional de una cuenta
-de panel se explica a continuación. Si la base ya contiene otro negocio, se
-detiene sin modificarla: la API pública actualmente selecciona el primer
-negocio.
+Crea "Peluquería Demo" con servicios sin seña, con seña opcional y
+obligatoria; dos profesionales (Lucía y Martín) con servicios y horarios
+propios de martes a sábado; turnos de ejemplo y un día bloqueado. Usa solo
+nombres y contactos ficticios `.example.test`. Es idempotente y, si la base ya
+tiene otro negocio, se detiene sin modificarla (la API pública atiende al
+primer negocio).
 
-Para crear también una cuenta de panel asociada a **Peluquería Demo**, habilitá
-el modo debug solo en desarrollo local y volvé a ejecutar el comando. La
-contraseña se genera aleatoriamente y se muestra una sola vez en la terminal:
+Para crear además una cuenta del panel, activá el modo debug solo en tu
+máquina y volvé a ejecutarlo:
 
 ```powershell
 $env:DJANGO_DEBUG = "true"
 python manage.py cargar_demo_peluqueria
 ```
 
-La cuenta usa `admin@peluqueria-demo.example.test`, no es superusuario y solo
-se crea con `DEBUG` activo. Si el negocio ya tiene una cuenta, el comando la
-conserva sin modificar su contraseña. Estas credenciales son para el panel
-local; no se muestran en la reserva pública ni deben usarse en producción.
+La cuenta es `admin@peluqueria-demo.example.test`, no es superusuario y su
+contraseña se genera al azar y se muestra una sola vez. Si ya existe, se
+conserva sin cambiar la contraseña. No uses estas credenciales en producción.
 
-## Funcionalidad y reglas implementadas
+## Pruebas y verificaciones
 
-Las reglas de negocio (señas, comprobantes, horarios, cancelaciones) están en
-la [especificación](../sistema_de_gesti_n_de_reservas.md), sección 5, y las
-rutas en [el contrato frontend-backend](../frontend/contrato-api-backend.md).
-Este README cubre solo instalación y operación.
+```powershell
+python manage.py test
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python -m ruff check reservas
+```
 
-La API protege los endpoints sensibles con límites por ventanas fijas:
+La suite tiene 228 pruebas: reglas de dominio, servicios, rutas públicas y del
+panel, migraciones de datos, seguridad, privacidad y casos de borde de
+concurrencia ejecutados en secuencia. SQLite no certifica concurrencia real:
+las pruebas con solicitudes simultáneas sobre PostgreSQL están pendientes
+(ver el [plan de pruebas](docs/plan_de_pruebas_backend.md)).
+
+## Límites de frecuencia
 
 | Operación | Límite |
-|---|---:|
+| --- | --- |
 | Inicio de sesión | 5 intentos por 15 minutos |
 | Crear reservas, por IP | 5 por hora |
 | Crear reservas, por teléfono | 3 por día |
@@ -96,17 +150,11 @@ La API protege los endpoints sensibles con límites por ventanas fijas:
 | Carga de comprobantes, por IP | 5 por hora |
 | Carga de comprobantes, por turno | 3 por hora |
 
-Al exceder un límite, la API responde HTTP 429 y puede incluir `Retry-After`.
-Los contadores persisten en la base y almacenan identificadores como HMAC, no
-como IP, teléfono, correo o código de turno en claro. Para probar en desarrollo,
-esperá el vencimiento indicado en la respuesta; no desactives los límites para
-probar el flujo. El comando `limpiar_contadores_limite` elimina contadores
-vencidos y debe programarse diariamente en producción.
-
-El comando `cargar_demo_peluqueria` permite probar servicios sin seña, con seña
-opcional y obligatoria, horarios, un día bloqueado y turnos de ejemplo. Puede
-crear una cuenta del panel solo con `DEBUG` activo; genera una contraseña
-aleatoria y la informa una sola vez. No crea una cuenta para el cliente público.
+Al superar un límite, la API responde HTTP 429 y puede incluir `Retry-After`.
+Los límites se configuran en `LIMITES_FRECUENCIA` (`config/settings.py`); los
+contadores persisten en la base y guardan los identificadores como HMAC, nunca
+la IP, el teléfono, el correo o el código de turno en claro. En desarrollo,
+esperá el vencimiento en lugar de desactivarlos.
 
 ## Configuración de producción
 
@@ -122,31 +170,30 @@ Si el frontend se sirve desde otro origen, configurá también
 comas. La configuración de producción no confía en los orígenes locales de Vite.
 
 Para el correo saliente configurá `DJANGO_EMAIL_HOST`,
-`DJANGO_DEFAULT_FROM_EMAIL`, y las credenciales correspondientes mediante
-`DJANGO_EMAIL_HOST_USER` y `DJANGO_EMAIL_HOST_PASSWORD` cuando el proveedor SMTP
-las requiera. El puerto predeterminado es 587 con TLS y el envío tiene un límite
-de 10 segundos. El teléfono del negocio debe guardarse en formato internacional
-con `+` y código de país (por ejemplo, `+549...`) para generar enlaces válidos
-de WhatsApp.
+`DJANGO_DEFAULT_FROM_EMAIL` y, si el proveedor SMTP las pide,
+`DJANGO_EMAIL_HOST_USER` y `DJANGO_EMAIL_HOST_PASSWORD`. El puerto
+predeterminado es 587 con TLS y el envío tiene un límite de 10 segundos. El
+teléfono del negocio debe guardarse en formato internacional con `+` y código
+de país (por ejemplo, `+549...`) para generar enlaces válidos de WhatsApp.
 
-Los límites de frecuencia se configuran en `LIMITES_FRECUENCIA` dentro de
-`config/settings.py`; los contadores guardan solo HMAC de los identificadores.
-Programá diariamente `python manage.py limpiar_contadores_limite`. El backend
-limita a 11 MiB el cuerpo declarado para la carga de comprobantes; configurá
-también ese máximo en el proxy o servidor web. Los límites por IP usan
+El backend limita a 11 MiB el cuerpo declarado para la carga de comprobantes;
+configurá también ese máximo en el proxy o servidor web. Los límites por IP usan
 `REMOTE_ADDR`: el proxy debe establecer ese valor con la IP real del cliente.
 El backend no confía en `X-Forwarded-For`. Configurá además los logs de acceso
 del proxy para no conservar el código de cancelación incluido en la ruta
-`/api/publico/turnos/<codigo>/...`.
+`/api/publico/turnos/<codigo>/...`. Si HTTPS termina en un proxy de confianza
+que sobrescribe el protocolo, podés definir `DJANGO_TRUST_PROXY_SSL_HEADER=true`.
+
+Programá estas tareas:
+
+| Comando | Frecuencia | Para qué |
+| --- | --- | --- |
+| `python manage.py liberar_turnos_vencidos` | Periódica (por ejemplo, cada hora) | Marca Cancelados los pendientes sin comprobante pasadas 24 horas; la disponibilidad ya los ignora desde ese momento |
+| `python manage.py limpiar_contadores_limite` | Diaria | Borra contadores de límites vencidos |
 
 Para simular localmente el chequeo de producción, definí esas variables con una
-clave y base de datos de prueba y un directorio temporal escribible; no uses esta
-configuración para exponer un servidor. Si HTTPS termina en un proxy de confianza
-que sobrescribe el protocolo, también podés definir
-`DJANGO_TRUST_PROXY_SSL_HEADER=true`.
-
-Ejemplo PowerShell para ejecutar localmente el chequeo (no sustituye la
-configuración de volúmenes del hosting):
+clave y base de datos de prueba y un directorio temporal escribible; no uses
+esta configuración para exponer un servidor:
 
 ```powershell
 $env:DJANGO_SETTINGS_MODULE = "config.settings_prod"
@@ -158,17 +205,20 @@ New-Item -ItemType Directory -Force -Path $env:PRIVATE_MEDIA_ROOT
 python manage.py check --deploy --settings=config.settings_prod
 ```
 
-## Verificaciones
+Antes de habilitar reservas reales falta: probar el envío SMTP, verificar el
+volumen persistente y correr la suite y las pruebas de concurrencia sobre
+PostgreSQL.
 
-```powershell
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test
-```
+## Documentación
 
-El backend ofrece API pública y de panel para disponibilidad, reservas,
-cancelaciones, comprobantes privados, calendario `.ics`, notificaciones,
-configuración, reportes y exportación. Antes de producción todavía hay que probar SMTP, programar
-`python manage.py liberar_turnos_vencidos`, verificar el volumen persistente y
-correr CI/concurrencia sobre PostgreSQL real. Las pruebas locales con SQLite no
-certifican concurrencia.
+En [`docs/`](docs/README.md):
+
+- [Especificación](docs/especificacion.md): alcance, reglas de negocio,
+  estados y casos de uso.
+- [Contrato de la API](docs/contrato-api.md): rutas, payloads y errores.
+- [Decisiones (ADR 0001 a 0010)](docs/decisiones/): por qué se eligió cada
+  diseño.
+- [Modelos](docs/modelos_backend.md),
+  [instrucciones técnicas](docs/instrucciones_backend.md),
+  [plan de pruebas](docs/plan_de_pruebas_backend.md) y
+  [reglas de cambios](docs/reglas_de_cambios.md).
