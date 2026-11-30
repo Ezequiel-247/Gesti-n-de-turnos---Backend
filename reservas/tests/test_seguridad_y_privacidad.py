@@ -176,7 +176,6 @@ class ExcelSinFormulasTest(TestCase):
         textos = dict(zip(filas[0], filas[1], strict=True))
         for columna in (
             "Cliente",
-            "Teléfono",
             "Reservado por",
             "Servicio",
             "Profesional",

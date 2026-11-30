@@ -22,15 +22,16 @@ from reservas.services.disponibilidad_service import obtener_horarios_disponible
 class CargarDemoPeluqueriaTest(TestCase):
     def assert_escenario_de_la_demo(self):
         """Negocio con 4 servicios y 2 profesionales (ADR 0009, etapa 2):
-        Lucía atiende mañana y tarde (10 franjas) y Martín solo la tarde (5)."""
+        Lucía y Martín atienden de lunes a sábado de 9 a 21, con un descanso
+        cada uno: 12 franjas y 12 descansos."""
         self.assertEqual(Negocio.objects.count(), 1)
         self.assertEqual(Servicio.objects.count(), 4)
         self.assertEqual(Profesional.objects.count(), 2)
-        self.assertEqual(HorarioAtencion.objects.count(), 15)
+        self.assertEqual(HorarioAtencion.objects.count(), 12)
         self.assertEqual(
-            HorarioAtencion.objects.filter(profesional__nombre="Martín").count(), 5
+            HorarioAtencion.objects.filter(profesional__nombre="Martín").count(), 6
         )
-        self.assertEqual(Descanso.objects.count(), 5)
+        self.assertEqual(Descanso.objects.count(), 12)
         self.assertEqual(Turno.objects.count(), 3)
         self.assertEqual(DiaBloqueado.objects.count(), 1)
         self.assertEqual(Usuario.objects.count(), 0)
@@ -57,6 +58,33 @@ class CargarDemoPeluqueriaTest(TestCase):
         call_command("cargar_demo_peluqueria", stdout=StringIO())
 
         self.assert_escenario_de_la_demo()
+
+    def test_reemplaza_la_agenda_de_una_demo_anterior_sin_superponer(self):
+        call_command("cargar_demo_peluqueria", stdout=StringIO())
+        lucia = Profesional.objects.get(nombre="Lucía")
+        vieja = HorarioAtencion.objects.create(
+            negocio=lucia.negocio,
+            profesional=lucia,
+            dia_semana=2,
+            hora_inicio=time(15),
+            hora_fin=time(20),
+        )
+        Descanso.objects.create(
+            horario=lucia.horarios.get(dia_semana=2, hora_inicio=time(9)),
+            hora_inicio=time(11),
+            hora_fin=time(11, 30),
+        )
+
+        call_command("cargar_demo_peluqueria", stdout=StringIO())
+
+        self.assert_escenario_de_la_demo()
+        self.assertFalse(HorarioAtencion.objects.filter(pk=vieja.pk).exists())
+        martes = lucia.horarios.get(dia_semana=2)
+        self.assertEqual((martes.hora_inicio, martes.hora_fin), (time(9), time(21)))
+        self.assertEqual(
+            list(martes.descansos.values_list("hora_inicio", "hora_fin")),
+            [(time(13), time(14))],
+        )
 
     @override_settings(DEBUG=True)
     def test_crea_usuario_de_panel_demo_y_muestra_clave_solo_al_crearlo(self):

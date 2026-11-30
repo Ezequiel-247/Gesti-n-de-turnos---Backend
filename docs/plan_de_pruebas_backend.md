@@ -173,4 +173,4 @@ real en CI; SQLite no valida bloqueo de filas ni semántica de concurrencia.
 | WEB-02 | R-04 | Recurso ajeno e inexistente producen la misma respuesta externa. | Implementado: 12 operaciones sobre ids; respuestas idénticas y recursos intactos |
 | WEB-03 | RN-09, RN-10 | Reserva pública requiere email válido; reserva manual admite email ausente y ofrece WhatsApp. | Implementado |
 | EXP-01 | RNF-09, X-01 | Textos de usuario que comienzan con `=`, `+`, `-`, `@`, tab o retorno se neutralizan. | Implementado: todos los prefijos y todas las columnas de texto |
-| EXP-02 | X-02 | Exportación omite códigos de cancelación y datos internos. | Implementado (API-05) |
+| EXP-02 | X-02 | Exportación omite códigos de cancelación, datos internos y datos de contacto del cliente (teléfono y email). | Implementado (API-05) |

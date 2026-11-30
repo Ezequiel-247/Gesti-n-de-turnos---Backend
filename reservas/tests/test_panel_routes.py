@@ -545,6 +545,47 @@ class VistasPanelTest(TestCase):
         self.assertEqual(hoja["C2"].data_type, "s")
         self.assertNotIn("codigo_cancelacion", [cell.value for cell in hoja[1]])
 
+    def test_exportacion_no_incluye_datos_de_contacto_y_da_formato(self):
+        # X-02: el Excel no lleva teléfono ni email del cliente.
+        reservar(
+            self.servicio,
+            cliente=nuevo_cliente(telefono="1155556666", email="ana@example.com"),
+        )
+
+        respuesta = self.client.get(
+            reverse("reservas:exportar_turnos_panel"),
+            {"desde": FECHA.isoformat(), "hasta": FECHA.isoformat()},
+        )
+
+        hoja = load_workbook(BytesIO(respuesta.content)).active
+        valores = [str(celda) for fila in hoja.values for celda in fila]
+        encabezados = [celda.value for celda in hoja[1]]
+        self.assertNotIn("Teléfono", encabezados)
+        self.assertNotIn("1155556666", valores)
+        self.assertNotIn("ana@example.com", valores)
+        self.assertEqual(hoja["A2"].number_format, "DD/MM/YYYY")
+        self.assertEqual(hoja["B2"].number_format, "HH:MM")
+        self.assertTrue(hoja["A1"].font.bold)
+        self.assertGreater(hoja.column_dimensions["A"].width, 10)
+
+    def test_exportacion_incluye_precio_y_total_de_atendidos(self):
+        # Contabilidad: el precio de cada turno y el total de los Atendidos,
+        # con el mismo criterio que el reporte diario.
+        reservar(self.servicio)
+
+        respuesta = self.client.get(
+            reverse("reservas:exportar_turnos_panel"),
+            {"desde": FECHA.isoformat(), "hasta": FECHA.isoformat()},
+        )
+
+        hoja = load_workbook(BytesIO(respuesta.content)).active
+        encabezados = [celda.value for celda in hoja[1]]
+        precio = encabezados.index("Precio") + 1
+        self.assertEqual(hoja.cell(2, precio).value, self.servicio.precio)
+        self.assertEqual(hoja.cell(4, precio - 1).value, "Total atendido")
+        self.assertEqual(hoja.cell(4, precio).value, '=SUMIFS(G2:G2,H2:H2,"Atendido")')
+        self.assertEqual(hoja.auto_filter.ref, "A1:J2")
+
     def test_exportacion_sin_turnos_devuelve_error_json(self):
         respuesta = self.client.get(
             reverse("reservas:exportar_turnos_panel"),

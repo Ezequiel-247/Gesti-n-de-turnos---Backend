@@ -1,11 +1,14 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from functools import reduce
 from itertools import product
+from operator import or_
 from secrets import token_urlsafe
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from reservas.core import reloj
 from reservas.core.disponibilidad import ZONA_HORARIA_NEGOCIO
@@ -26,7 +29,7 @@ from reservas.models import (
 
 NOMBRE_NEGOCIO = "Peluquería Demo"
 EMAIL_CUENTA_DEMO = "admin@peluqueria-demo.example.test"
-DIAS_ATENCION = (2, 3, 4, 5, 6)
+DIAS_ATENCION = (1, 2, 3, 4, 5, 6)  # lunes a sábado
 
 DATOS_NEGOCIO = {
     "rubro": "Peluquería",
@@ -59,20 +62,22 @@ SERVICIOS_DEMO = (
 )
 
 # (inicio, fin, descanso o None) de cada franja de los días de atención.
-MANANA = (time(9), time(13), (time(11), time(11, 30)))
-TARDE = (time(15), time(20), None)
+# El local abre de 9 a 21; los almuerzos se escalonan para que siempre haya
+# alguien atendiendo.
+JORNADA_LUCIA = (time(9), time(21), (time(13), time(14)))
+JORNADA_MARTIN = (time(9), time(21), (time(14), time(15)))
 
 # RN-18, RN-19 y RN-21: cada profesional con sus servicios y su agenda.
 PROFESIONALES_DEMO = (
     {
         "nombre": "Lucía",
         "servicios": ("Corte clásico", "Barba", "Coloración y brushing"),
-        "franjas": (MANANA, TARDE),
+        "franjas": (JORNADA_LUCIA,),
     },
     {
         "nombre": "Martín",
         "servicios": ("Corte clásico", "Barba", "Alisado"),
-        "franjas": (TARDE,),
+        "franjas": (JORNADA_MARTIN,),
     },
 )
 
@@ -161,11 +166,11 @@ def _cargar_servicios(negocio: Negocio) -> dict[str, Servicio]:
 
 
 def _cargar_descanso(horario: HorarioAtencion, descanso) -> None:
-    """Crea el descanso de la franja, si tiene."""
-    if descanso is None:
-        return
-    inicio, fin = descanso
-    Descanso.objects.get_or_create(horario=horario, hora_inicio=inicio, hora_fin=fin)
+    """Deja la franja solo con su descanso de la demo, si tiene."""
+    horario.descansos.all().delete()
+    if descanso is not None:
+        inicio, fin = descanso
+        Descanso.objects.create(horario=horario, hora_inicio=inicio, hora_fin=fin)
 
 
 def _cargar_franja(profesional: Profesional, dia_semana: int, franja) -> None:
@@ -181,8 +186,25 @@ def _cargar_franja(profesional: Profesional, dia_semana: int, franja) -> None:
     _cargar_descanso(horario, descanso)
 
 
+def _franjas_de_la_demo(franjas) -> Q:
+    """Condición que reconoce las franjas que la demo define, por día e inicio."""
+    inicios = (franja[0] for franja in franjas)
+    return reduce(
+        or_,
+        (
+            Q(dia_semana=dia, hora_inicio=inicio)
+            for dia, inicio in product(DIAS_ATENCION, inicios)
+        ),
+    )
+
+
 def _cargar_horarios(profesional: Profesional, franjas) -> None:
-    """Franjas del profesional en todos los días de atención."""
+    """Reemplaza la agenda del profesional por la de la demo.
+
+    Borra las franjas que la demo ya no define (por ejemplo, las de una
+    versión anterior) para que no queden superpuestas.
+    """
+    profesional.horarios.exclude(_franjas_de_la_demo(franjas)).delete()
     for dia_semana, franja in product(DIAS_ATENCION, franjas):
         _cargar_franja(profesional, dia_semana, franja)
 

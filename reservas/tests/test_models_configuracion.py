@@ -263,6 +263,32 @@ class ConfiguracionBackendTest(TestCase):
 
         self.assertEqual(json.loads(result.stdout)["OPTIONS"]["sslmode"], "require")
 
+    def test_demo_arranca_sin_volumen_ni_smtp_y_no_envia_correo(self):
+        # Render gratis + Neon: sin disco persistente ni servidor de correo.
+        entorno = _entorno(
+            ENTORNO_DE_PRODUCCION
+            | {
+                "DJANGO_SETTINGS_MODULE": "config.settings_demo",
+                "DATABASE_URL": POSTGRES_CON_SSL,
+            },
+            quitar=("PRIVATE_MEDIA_ROOT", "DJANGO_EMAIL_HOST"),
+        )
+
+        result = _ejecutar_django(
+            "import json; from django.conf import settings as s; print(json.dumps(["
+            "s.DEBUG, s.DEMO_MODE, s.EMAIL_BACKEND, s.SESSION_COOKIE_SECURE, "
+            "s.LIMITES_FRECUENCIA['reserva_telefono']['max_intentos']]))",
+            entorno,
+            check=True,
+        )
+
+        debug, demo, correo, cookie_segura, limite = json.loads(result.stdout)
+        self.assertFalse(debug)
+        self.assertTrue(demo)
+        self.assertEqual(correo, "django.core.mail.backends.console.EmailBackend")
+        self.assertTrue(cookie_segura)
+        self.assertGreater(limite, 3)
+
     def test_produccion_rechaza_secret_key_ausente(self):
         entorno = _entorno(
             {"DJANGO_SETTINGS_MODULE": "config.settings_prod"},

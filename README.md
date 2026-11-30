@@ -106,8 +106,9 @@ python manage.py runserver
 ```
 
 Crea "Peluquería Demo" con servicios sin seña, con seña opcional y
-obligatoria; dos profesionales (Lucía y Martín) con servicios y horarios
-propios de martes a sábado; turnos de ejemplo y un día bloqueado. Usa solo
+obligatoria; dos profesionales (Lucía y Martín) con servicios propios que
+atienden de lunes a sábado de 9 a 21, con almuerzos escalonados (13 a 14 y
+14 a 15); turnos de ejemplo y un día bloqueado. Usa solo
 nombres y contactos ficticios `.example.test`. Es idempotente y, si la base ya
 tiene otro negocio, se detiene sin modificarla (la API pública atiende al
 primer negocio).
@@ -123,6 +124,42 @@ python manage.py cargar_demo_peluqueria
 La cuenta es `admin@peluqueria-demo.example.test`, no es superusuario y su
 contraseña se genera al azar y se muestra una sola vez. Si ya existe, se
 conserva sin cambiar la contraseña. No uses estas credenciales en producción.
+
+### Demo pública (portfolio)
+
+`reiniciar_demo` **borra toda la base** y carga una demo con actividad real:
+6 servicios (uno oculto), 3 profesionales con horarios distintos, 14 clientes
+ficticios y unos 370 turnos desde 3 semanas atrás hasta 10 días adelante,
+relativos al día en que se ejecuta. Incluye turnos atendidos y cancelados para
+los reportes, turnos de hoy, señas por validar (con un PDF de comprobante),
+sin comprobante, rechazadas y validadas, y un día bloqueado. Es determinista:
+el mismo día produce los mismos datos.
+
+```powershell
+$env:DJANGO_DEMO_MODE = "true"
+$env:DJANGO_DEMO_PANEL_PASSWORD = "una-clave-para-mostrar"
+python manage.py reiniciar_demo --borrar-todo
+```
+
+- Solo corre con `--borrar-todo` y con `DJANGO_DEBUG=true` o
+  `DJANGO_DEMO_MODE=true`. Si la base tiene otro negocio que no sea
+  "Peluquería Demo", se niega: no borra una instalación real.
+- La cuenta del panel es `demo@peluqueria-demo.example.test`, no es
+  superusuario, y su contraseña es `DJANGO_DEMO_PANEL_PASSWORD` (sin esa
+  variable se genera una al azar y se muestra en la salida).
+- También borra sesiones, contadores de límites y los archivos de
+  comprobantes de la demo anterior.
+- En la demo publicada se ejecuta en cada arranque, antes del servidor:
+  `python manage.py migrate && python manage.py reiniciar_demo --borrar-todo`.
+  Así, cuando Render despierta el servicio, la demo vuelve a la semilla.
+
+La demo publicada usa `config.settings_demo`: la configuración de producción
+(HTTPS, cookies seguras, PostgreSQL) sin disco persistente (los comprobantes
+van a una carpeta temporal), sin correo real (los mails van al log) y con
+límites de frecuencia altos (detrás del proxy todas las visitas comparten IP).
+El despliegue está descrito en `render.yaml`, en la raíz del proyecto: API en
+Render con la base en Neon y el frontend como sitio estático que reenvía
+`/api/*` a la API. No uses `settings_demo` para un negocio real.
 
 ## Pruebas y verificaciones
 

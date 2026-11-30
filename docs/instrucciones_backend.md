@@ -540,7 +540,7 @@ def neutralizar_formula(valor):
 ```
 
 - **X-01.** Aplicar `neutralizar_formula` a **cada** celda de texto de usuario al exportar.
-- **X-02.** El Excel solo incluye las columnas necesarias; nunca `codigo_cancelacion` ni datos internos.
+- **X-02.** El Excel solo incluye las columnas necesarias; nunca `codigo_cancelacion`, datos internos ni datos de contacto del cliente (teléfono y email): el panel ya los muestra por turno y una planilla circula sin control.
 
 ## 7. Seguridad
 

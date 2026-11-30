@@ -218,6 +218,16 @@ class ApiPorProfesionalTest(EscenarioDeApi):
         self.assertEqual([p["nombre"] for p in profesionales], ["Lucía", "Martín"])
         self.assertEqual(profesionales[0]["servicios"], [self.corte.pk])
 
+    def test_servicios_publicos_no_ofrecen_profesionales_sin_horarios(self):
+        # Sin franjas no tendría días para reservar.
+        sin_horarios = Profesional.objects.create(negocio=self.negocio, nombre="León")
+        sin_horarios.servicios.add(self.corte)
+
+        respuesta = self.client.get(reverse("reservas:servicios_publicos"))
+
+        nombres = [p["nombre"] for p in respuesta.json()["profesionales"]]
+        self.assertEqual(nombres, ["Lucía", "Martín"])
+
     def test_panel_filtra_agenda_por_profesional_y_exporta_la_columna(self):
         # RF-28 y RN-26
         self.reservar_con(self.lucia)

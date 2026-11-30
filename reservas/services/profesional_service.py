@@ -3,7 +3,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 
 from reservas.core.excepciones import ProfesionalNoDisponible, TransicionInvalida
-from reservas.models import Negocio, Profesional, Servicio
+from reservas.models import HorarioAtencion, Negocio, Profesional, Servicio
 
 from .comun import bloquear_negocio, obtener_o_no_existe, validar_y_guardar
 
@@ -47,16 +47,24 @@ def profesionales_con_servicios(
 
     Returns:
         Pares (profesional, ids de servicios que atiende), por nombre; en
-        agenda única, el profesional atiende todos.
+        agenda única, el profesional atiende todos. Quien no tiene ninguna
+        franja de atención no se ofrece: no tendría días para reservar. La
+        agenda única se decide con todos los activos, así cargar o borrar
+        horarios no cambia quién hace qué servicio.
     """
     activos = list(
         Profesional.objects.filter(negocio=negocio, esta_activo=True)
+        .annotate(
+            atiende=Exists(HorarioAtencion.objects.filter(profesional=OuterRef("pk")))
+        )
         .prefetch_related("servicios")
         .order_by("nombre", "pk")
     )
     agenda_unica = _es_agenda_unica(activos)
     return [
-        (p, _servicios_que_atiende(p, servicios_ids, agenda_unica)) for p in activos
+        (p, _servicios_que_atiende(p, servicios_ids, agenda_unica))
+        for p in activos
+        if p.atiende
     ]
 
 

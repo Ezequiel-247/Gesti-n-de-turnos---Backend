@@ -114,6 +114,10 @@ EMAIL_BACKEND = os.environ.get(
 )
 DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "webmaster@localhost")
 EMAIL_TIMEOUT = 10
+# Demo pública (portfolio): habilita `reiniciar_demo` fuera de DEBUG y fija la
+# contraseña de la cuenta del panel que se muestra a quien visita la demo.
+DEMO_MODE = os.environ.get("DJANGO_DEMO_MODE", "false").lower() == "true"
+DEMO_PANEL_PASSWORD = os.environ.get("DJANGO_DEMO_PANEL_PASSWORD", "")
 PRIVATE_MEDIA_ROOT = Path(
     os.environ.get("PRIVATE_MEDIA_ROOT", BASE_DIR / "var" / "private-media")
 )

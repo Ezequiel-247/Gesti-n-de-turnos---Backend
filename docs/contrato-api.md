@@ -359,7 +359,7 @@ anticipación y horizonte, pero siempre dentro de la atención y sin conflictos.
 | Método y ruta | Contrato |
 |---|---|
 | `GET /api/panel/reportes/diario/?fecha=YYYY-MM-DD` | Devuelve `{"reporte":{"fecha":"...","cantidad_turnos":0,"atendidos":0,"cancelados":0,"senas_cobradas":"0.00","total_dia":"0.00"}}`. Si se omite `fecha`, usa la fecha local actual. |
-| `GET /api/panel/exportaciones/turnos/?desde=YYYY-MM-DD&hasta=YYYY-MM-DD` | Descarga `.xlsx` con las columnas "Reservado por" después de "Teléfono" (RN-28) y "Profesional" después de "Servicio" (RN-26). `hasta` debe ser igual o posterior a `desde`. Si no hay turnos responde 404 `no_turnos`. No esperar JSON en éxito. |
+| `GET /api/panel/exportaciones/turnos/?desde=YYYY-MM-DD&hasta=YYYY-MM-DD` | Descarga `.xlsx` con Fecha, Hora, Cliente, "Reservado por" (RN-28), Servicio, "Profesional" (RN-26), Precio, Estado, Seña recibida y Monto de seña. Sin teléfono ni email del cliente (X-02). Al final, separada por una fila en blanco, "Total atendido": fórmula que suma el precio de los turnos Atendidos, como `total_dia` del reporte. `hasta` debe ser igual o posterior a `desde`. Si no hay turnos responde 404 `no_turnos`. No esperar JSON en éxito. |
 
 ## 6. Errores y estados que debe mostrar la interfaz
 
